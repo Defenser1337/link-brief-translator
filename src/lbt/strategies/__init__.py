@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from lbt.chunk.chunker import estimate_tokens
+from lbt.chunk.chunker import DEFAULT_MAX_TOKENS, estimate_tokens
 from lbt.llm.client import LLMClient
 from lbt.strategies.base import StrategyResult, SummarizationStrategy, SummarizeOptions
 from lbt.strategies.map_reduce import MapReduceStrategy
 from lbt.strategies.refine import RefineStrategy
-from lbt.strategies.single_shot import DEFAULT_MAX_INPUT_TOKENS, SingleShotStrategy
+from lbt.strategies.single_shot import SingleShotStrategy
 
 __all__ = [
     "AUTO",
@@ -56,9 +56,13 @@ def select_strategy_name(
     text: str,
     *,
     requested: str = AUTO,
-    single_shot_limit: int = DEFAULT_MAX_INPUT_TOKENS,
+    single_shot_limit: int = DEFAULT_MAX_TOKENS,
 ) -> str:
-    """Resolve ``auto`` to a concrete strategy based on document size."""
+    """Resolve ``auto`` to a concrete strategy based on document size.
+
+    Documents that fit into a single chunk are summarized in one shot; anything
+    larger goes through map-reduce (parallel chunks, much faster on CPU).
+    """
     normalized = _normalize(requested)
     if normalized != AUTO:
         if normalized not in STRATEGY_NAMES:

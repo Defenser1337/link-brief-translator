@@ -28,7 +28,8 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 | Fetch: robots.txt, HTTP, extraction, JS fallback | done |
 | Cleaning (regex) and token-aware chunking | done |
 | LLM client, summarization strategies, translation | done |
-| Cache, pipeline, API, CLI, UI, Docker | in progress |
+| SQLite URL cache and end-to-end pipeline | done |
+| API, CLI, UI, Docker | in progress |
 
 ## How fetching works
 

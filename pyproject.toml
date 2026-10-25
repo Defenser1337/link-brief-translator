@@ -78,7 +78,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "RUF001", "RUF002", "RUF003"]
 "src/lbt/cli.py" = ["T201"]  # typer.echo is allowed, print is not; keep guard
 
 [tool.mypy]

@@ -7,8 +7,10 @@ and re-parsed into a :class:`~lbt.llm.output.Summary`.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 
+from lbt.chunk.chunker import DEFAULT_MAX_TOKENS, chunk_text
 from lbt.llm.client import LLMClient, Usage
 from lbt.llm.output import Summary, parse_summary
 from lbt.llm.prompts import translate_messages
@@ -60,3 +62,33 @@ class Translator:
 
         result = await self.translate(summary.raw, target_language=target_language)
         return parse_summary(result.text), result.usage
+
+    async def translate_document(
+        self,
+        text: str,
+        *,
+        target_language: str,
+        chunk_tokens: int = DEFAULT_MAX_TOKENS,
+    ) -> tuple[str, Usage]:
+        """Translate a long document chunk by chunk (chunks run concurrently)."""
+        if not text.strip():
+            return "", Usage()
+
+        chunks = chunk_text(text, max_tokens=chunk_tokens, overlap_tokens=0)
+        if len(chunks) <= 1:
+            result = await self.translate(text, target_language=target_language)
+            return result.text, result.usage
+
+        results = await asyncio.gather(
+            *(self.translate(chunk.text, target_language=target_language) for chunk in chunks)
+        )
+        total = Usage()
+        for result in results:
+            total = total + result.usage
+        logger.info(
+            "translate.document_done",
+            target_language=target_language,
+            chunks=len(chunks),
+            total_tokens=total.total_tokens,
+        )
+        return "\n\n".join(result.text for result in results), total
