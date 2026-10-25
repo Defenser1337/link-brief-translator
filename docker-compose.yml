@@ -1,0 +1,92 @@
+# link-brief-translator — api + ui, with an optional local llama.cpp model.
+#
+#   docker compose up -d --build                      # api + ui, LLM from llama-server (profile below)
+#   docker compose --profile local-model up --build   # + llama.cpp serving ./models/model.gguf
+#   LLM_BASE_URL=http://host.docker.internal:11434/v1 docker compose up -d   # use a host Ollama
+#
+# API: http://localhost:8000 (docs at /docs) · UI: http://localhost:8501
+
+name: link-brief-translator
+
+services:
+  api:
+    build: .
+    image: ${DOCKER_IMAGE:-link-brief-translator:local}
+    ports:
+      - "8000:8000"
+    environment:
+      # OpenAI-compatible endpoint; defaults to the bundled llama-server profile.
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://llama-server:8080/v1}
+      LLM_MODEL: ${LLM_MODEL:-local-model}
+      LLM_API_KEY: ${LLM_API_KEY:-not-needed}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-180}
+      MAX_CONCURRENCY: ${MAX_CONCURRENCY:-4}
+      CACHE_DIR: /data/cache
+      CACHE_TTL_HOURS: ${CACHE_TTL_HOURS:-24}
+      FETCH_USER_AGENT: ${FETCH_USER_AGENT:-lbt/0.1 (+https://github.com/defenser/link-brief-translator)}
+      RESPECT_ROBOTS: ${RESPECT_ROBOTS:-true}
+      PLAYWRIGHT_ENABLED: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    volumes:
+      - cache:/data/cache
+    extra_hosts:
+      # Allows LLM_BASE_URL=http://host.docker.internal:<port>/v1 on Linux too.
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  ui:
+    image: ${DOCKER_IMAGE:-link-brief-translator:local}
+    depends_on:
+      api:
+        condition: service_healthy
+    command:
+      - streamlit
+      - run
+      - src/lbt/ui/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    environment:
+      LBT_API_URL: http://api:8000
+      LBT_API_TIMEOUT: "900"
+    ports:
+      - "8501:8501"
+    restart: unless-stopped
+
+  # Optional local model. Put a GGUF file in ./models/model.gguf and run:
+  #   docker compose --profile local-model up --build
+  llama-server:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles:
+      - local-model
+    command:
+      - -m
+      - /models/model.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -c
+      - "4096"
+      - -t
+      - "4"
+    volumes:
+      - ./models:/models:ro
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+volumes:
+  cache:

@@ -30,7 +30,8 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 | LLM client, summarization strategies, translation | done |
 | SQLite URL cache and end-to-end pipeline | done |
 | FastAPI service and CLI | done |
-| Streamlit UI and Docker images | in progress |
+| Streamlit UI and Docker packaging | done |
+| Docs, diagrams and demo rehearsal | in progress |
 
 ## How fetching works
 
@@ -116,6 +117,35 @@ Domain errors map to HTTP codes: invalid URL `400`, robots.txt `403`, extraction
 problems `422`, upstream fetch `502`, model failure `503`. Every response carries an
 `X-Request-ID` header that matches the `correlation_id` in the JSON logs.
 
+### Web UI
+
+The Streamlit app is a thin client over the API:
+
+```bash
+lbt serve &                                        # or: uvicorn lbt.api.app:app
+uv run streamlit run src/lbt/ui/app.py             # http://localhost:8501
+```
+
+`LBT_API_URL` (default `http://127.0.0.1:8000`) and `LBT_API_TIMEOUT` configure it.
+
+### Docker
+
+```bash
+# api + ui, model served by the bundled llama.cpp profile
+mkdir -p models && cp /path/to/qwen2.5-1.5b-instruct-q4_k_m.gguf models/model.gguf
+docker compose --profile local-model up --build   # api :8000, ui :8501
+
+# or use a model that is already running on the host (Ollama, llama-server, ...)
+LLM_BASE_URL=http://host.docker.internal:11434/v1 LLM_MODEL=qwen2.5:1.5b \
+  docker compose up -d --build api ui
+```
+
+The image is multi-stage (`uv` sync in a builder stage), runs as a non-root user, ships a
+`HEALTHCHECK`, and keeps the SQLite cache on the `cache` volume at `/data/cache`. The UI runs
+from the same image with a different command. `.github/workflows/docker.yml` builds and pushes
+to Docker Hub on `main` and version tags when the `PUSH_TO_DOCKERHUB` repository variable is
+`true` (secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`).
+
 ## Configuration
 
 All settings come from environment variables (a `.env` file is read if present); see
@@ -165,6 +195,8 @@ src/lbt/
 │   ├── prompts.py   # summarization / reduce / refine / translation prompts
 │   └── output.py    # forgiving JSON summary parser
 ├── strategies/      # single-shot, map-reduce, refine + factory/auto selection
+├── api/             # FastAPI app, routes, pydantic schemas
+├── cli.py           # typer CLI: summarize / article / translate / cache / serve
 └── fetch/
     ├── robots.py    # robots.txt parser + per-origin cache
     ├── http_fetcher.py  # async httpx fetcher (retries, limits)

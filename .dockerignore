@@ -1,0 +1,39 @@
+# Version control / CI
+.git
+.github
+.gitignore
+.pre-commit-config.yaml
+
+# Local plan and docs
+PROJECT.md
+docs
+
+# Python artifacts
+.venv
+__pycache__
+*.py[cod]
+*.egg-info
+build
+dist
+
+# Tests and tool caches
+tests
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+coverage.xml
+htmlcov
+
+# Application cache / models / secrets
+.cache
+cache
+models
+*.gguf
+.env
+.env.*
+!.env.example
+
+# Editors
+.idea
+.vscode
