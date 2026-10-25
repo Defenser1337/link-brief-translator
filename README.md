@@ -29,7 +29,8 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 | Cleaning (regex) and token-aware chunking | done |
 | LLM client, summarization strategies, translation | done |
 | SQLite URL cache and end-to-end pipeline | done |
-| API, CLI, UI, Docker | in progress |
+| FastAPI service and CLI | done |
+| Streamlit UI and Docker images | in progress |
 
 ## How fetching works
 
@@ -61,11 +62,59 @@ leniently — fenced or malformed JSON falls back to plain text, so a formatting
 the request. Translation reuses the same endpoint and translates the summary as one document;
 it never re-summarizes.
 
+### Caching
+
+The SQLite cache (`CACHE_DIR/cache.sqlite3`, TTL `CACHE_TTL_HOURS`) stores three independent
+layers:
+
+| Layer | Key | Effect |
+|---|---|---|
+| Article | normalized URL | Repeated requests skip fetching and extraction. |
+| Summary | SHA-256 of cleaned text + language + strategy + options | Different source text (e.g. a mirror with new content) automatically misses; identical text from another URL still hits. |
+| Translation | SHA-256 of the summary + target language | Translating the same summary again is free. |
+
+Cache entries are content-addressed on purpose: the cache can never serve a summary that does
+not match the article text it was produced from. `use_cache=false` bypasses reads.
+
 ### LLM client
 
 All model calls go through one wrapper (`lbt/llm/client.py`): environment-configured endpoint
 and model, bounded concurrency (`MAX_CONCURRENCY`), retries with exponential backoff on
 timeouts / connection errors / 429 / 5xx, and per-call token accounting with structured logs.
+
+## Running
+
+```bash
+lbt serve                                   # FastAPI on http://127.0.0.1:8000 (docs at /docs)
+lbt summarize https://en.wikipedia.org/wiki/Information_retrieval --lang ru --strategy map-reduce
+lbt summarize <url> --to de --full-text     # summary + full text in German
+lbt article <url>                           # cleaned text only (debugging extraction)
+lbt translate "Hello world" --to ru
+lbt cache stats
+```
+
+### REST API
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/summarize` | Fetch + summarize + optional translation. |
+| `GET` | `/article?url=...` | Cleaned article text only. |
+| `POST` | `/translate` | Translate arbitrary text. |
+| `GET` | `/health` | Version, model, strategies, cache state. |
+| `GET` | `/cache/stats` | Entries, hits, misses, hit rate. |
+| `GET` | `/cache/{key}` | One cache entry. |
+| `DELETE` | `/cache` | Clear the cache. |
+
+```bash
+curl -s http://localhost:8000/summarize -X POST \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://en.wikipedia.org/wiki/Information_retrieval",
+       "language":"ru","strategy":"map-reduce","target_language":"en"}'
+```
+
+Domain errors map to HTTP codes: invalid URL `400`, robots.txt `403`, extraction/strategy
+problems `422`, upstream fetch `502`, model failure `503`. Every response carries an
+`X-Request-ID` header that matches the `correlation_id` in the JSON logs.
 
 ## Configuration
 
@@ -109,6 +158,8 @@ src/lbt/
 ├── clean/cleaner.py # regex pipeline: boilerplate, citations, unicode, whitespace
 ├── chunk/chunker.py # sentence-aware chunking with token estimate + overlap
 ├── translate.py     # translation of text / structured summaries
+├── cache.py         # SQLite cache: article / summary / translation layers
+├── pipeline.py      # fetch -> clean -> chunk -> summarize -> translate
 ├── llm/
 │   ├── client.py    # OpenAI-compatible wrapper: retries, semaphore, usage
 │   ├── prompts.py   # summarization / reduce / refine / translation prompts

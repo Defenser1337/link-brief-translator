@@ -17,7 +17,7 @@ from lbt.llm.output import Summary, parse_summary
 from lbt.logging import get_logger
 from lbt.strategies import AUTO, create_strategy, select_strategy_name
 from lbt.strategies.base import SummarizeOptions
-from lbt.translate import Translator
+from lbt.translate import TranslationResult, Translator
 from lbt.urls import normalize_url
 
 logger = get_logger(__name__)
@@ -113,6 +113,22 @@ class Pipeline:
             llm=LLMClient.from_settings(settings),
             cache=Cache.from_settings(settings),
         )
+
+    @property
+    def cache(self) -> Cache | None:
+        return self._cache
+
+    @property
+    def llm(self) -> LLMClient:
+        return self._llm
+
+    @property
+    def translator(self) -> Translator:
+        return self._translator
+
+    async def translate_text(self, text: str, *, target_language: str) -> TranslationResult:
+        """Translate free text (used by the API's /translate endpoint)."""
+        return await self._translator.translate(text, target_language=target_language)
 
     async def aclose(self) -> None:
         """Release network connections and the cache."""
