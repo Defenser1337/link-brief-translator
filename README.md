@@ -26,7 +26,8 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 | Bootstrap, CI, pre-commit | done |
 | Config (env only), structured logging | done |
 | Fetch: robots.txt, HTTP, extraction, JS fallback | done |
-| Cleaning, chunking, LLM client, strategies | in progress |
+| Cleaning (regex) and token-aware chunking | done |
+| LLM client and summarization strategies | in progress |
 | Cache, pipeline, API, CLI, UI, Docker | planned |
 
 ## How fetching works
@@ -84,6 +85,8 @@ src/lbt/
 ├── logging.py       # structlog JSON logs + correlation ids
 ├── errors.py        # domain errors mapped to HTTP/CLI codes
 ├── urls.py          # URL validation/normalization
+├── clean/cleaner.py # regex pipeline: boilerplate, citations, unicode, whitespace
+├── chunk/chunker.py # sentence-aware chunking with token estimate + overlap
 └── fetch/
     ├── robots.py    # robots.txt parser + per-origin cache
     ├── http_fetcher.py  # async httpx fetcher (retries, limits)
