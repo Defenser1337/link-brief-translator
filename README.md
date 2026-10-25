@@ -27,8 +27,8 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 | Config (env only), structured logging | done |
 | Fetch: robots.txt, HTTP, extraction, JS fallback | done |
 | Cleaning (regex) and token-aware chunking | done |
-| LLM client and summarization strategies | in progress |
-| Cache, pipeline, API, CLI, UI, Docker | planned |
+| LLM client, summarization strategies, translation | done |
+| Cache, pipeline, API, CLI, UI, Docker | in progress |
 
 ## How fetching works
 
@@ -45,6 +45,26 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 4. **JS fallback**: if the page's visible text is thinner than ~400 characters and
    `PLAYWRIGHT_ENABLED=true`, the URL is re-rendered in headless Chromium. If rendering fails,
    the plain-HTTP result is kept.
+
+## Summarization strategies
+
+| Strategy | How it works | When to use |
+|---|---|---|
+| `single-shot` | One prompt with the whole article (rejects inputs above ~6000 tokens). | Short articles; fastest and cheapest. |
+| `map-reduce` | Chunk → summarize chunks concurrently → merge notes (extra merge levels if needed) → final JSON summary. | Long articles; default for big inputs. |
+| `refine` | Feed chunks sequentially, updating a rolling summary after each one. | Best quality, slowest (calls are sequential). |
+| `auto` | Picks `single-shot` for small documents, `map-reduce` otherwise. | Default. |
+
+The final answer is requested as a small JSON object (`title`, `tldr`, `bullets`) and parsed
+leniently — fenced or malformed JSON falls back to plain text, so a formatting slip never fails
+the request. Translation reuses the same endpoint and translates the summary as one document;
+it never re-summarizes.
+
+### LLM client
+
+All model calls go through one wrapper (`lbt/llm/client.py`): environment-configured endpoint
+and model, bounded concurrency (`MAX_CONCURRENCY`), retries with exponential backoff on
+timeouts / connection errors / 429 / 5xx, and per-call token accounting with structured logs.
 
 ## Configuration
 
@@ -87,6 +107,12 @@ src/lbt/
 ├── urls.py          # URL validation/normalization
 ├── clean/cleaner.py # regex pipeline: boilerplate, citations, unicode, whitespace
 ├── chunk/chunker.py # sentence-aware chunking with token estimate + overlap
+├── translate.py     # translation of text / structured summaries
+├── llm/
+│   ├── client.py    # OpenAI-compatible wrapper: retries, semaphore, usage
+│   ├── prompts.py   # summarization / reduce / refine / translation prompts
+│   └── output.py    # forgiving JSON summary parser
+├── strategies/      # single-shot, map-reduce, refine + factory/auto selection
 └── fetch/
     ├── robots.py    # robots.txt parser + per-origin cache
     ├── http_fetcher.py  # async httpx fetcher (retries, limits)

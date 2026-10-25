@@ -30,3 +30,11 @@ class RobotsDisallowedError(FetchError):
 
 class ExtractionError(LbtError):
     """No meaningful article text could be extracted from the page."""
+
+
+class LLMError(LbtError):
+    """The model endpoint failed or returned an unusable response."""
+
+
+class StrategyError(LbtError):
+    """A summarization strategy cannot process the given input."""
