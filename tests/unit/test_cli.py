@@ -72,6 +72,17 @@ class FakePipeline:
         self.closed = True
 
 
+@pytest.fixture(autouse=True)
+def _quiet_logging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep structlog output out of the captured CLI output."""
+    from lbt.config import get_settings
+
+    monkeypatch.setenv("LOG_LEVEL", "CRITICAL")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
+
+
 @pytest.fixture
 def fake_pipeline(monkeypatch: pytest.MonkeyPatch) -> FakePipeline:
     fake = FakePipeline()

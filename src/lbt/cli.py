@@ -24,6 +24,7 @@ from lbt import __version__
 from lbt.cache import Cache, CacheStats
 from lbt.config import get_settings
 from lbt.errors import LbtError
+from lbt.logging import configure_logging
 from lbt.pipeline import FetchedArticle, Pipeline, SummarizeRequest, SummarizeResult
 
 app = typer.Typer(
@@ -34,6 +35,13 @@ app = typer.Typer(
 )
 cache_app = typer.Typer(help="Inspect and clear the URL cache.", no_args_is_help=True)
 app.add_typer(cache_app, name="cache")
+
+
+@app.callback()
+def _setup() -> None:
+    """Configure logging to stderr so command output stays parseable."""
+    configure_logging(get_settings(), stream=sys.stderr)
+
 
 UrlArg = Annotated[str, typer.Argument(help="Article URL (http/https).")]
 AsJson = Annotated[bool, typer.Option("--json", help="Print machine-readable JSON.")]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 import uuid
-from typing import Any
+from typing import Any, TextIO
 
 import structlog
 from structlog.types import Processor
@@ -50,11 +50,13 @@ def configure_logging(
     *,
     level: str | None = None,
     fmt: LogFormat | None = None,
+    stream: TextIO | None = None,
 ) -> None:
     """Configure structlog and the stdlib root logger.
 
-    ``json`` is meant for production (one JSON object per line on stdout);
-    ``console`` is the readable variant for local development.
+    ``json`` is meant for production (one JSON object per line); ``console`` is
+    the readable variant for local development. Logs go to stdout by default;
+    the CLI passes stderr so machine-readable command output stays clean.
     """
     settings = settings or get_settings()
     level = (level or settings.log_level).upper()
@@ -66,7 +68,7 @@ def configure_logging(
     renderer: Processor = (
         structlog.processors.JSONRenderer()
         if fmt == "json"
-        else structlog.dev.ConsoleRenderer(colors=sys.stdout.isatty())
+        else structlog.dev.ConsoleRenderer(colors=(stream or sys.stdout).isatty())
     )
 
     structlog.configure(
@@ -77,11 +79,13 @@ def configure_logging(
         ],
         wrapper_class=structlog.make_filtering_bound_logger(level_value),
         # file=None -> always write to the *current* sys.stdout (test capture friendly).
-        logger_factory=structlog.PrintLoggerFactory(file=None),
+        logger_factory=structlog.PrintLoggerFactory(file=stream),
         cache_logger_on_first_use=True,
     )
 
-    logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level_value, force=True)
+    logging.basicConfig(
+        format="%(message)s", stream=stream or sys.stdout, level=level_value, force=True
+    )
 
 
 def get_logger(name: str | None = None, **initial_values: Any) -> structlog.stdlib.BoundLogger:
