@@ -22,6 +22,9 @@ from lbt.urls import normalize_url
 
 logger = get_logger(__name__)
 
+#: Bump when prompts or output parsing change, so old summaries are not reused.
+_CACHE_VERSION = "1"
+
 
 @dataclass(frozen=True, slots=True)
 class FetchedArticle:
@@ -260,6 +263,7 @@ class Pipeline:
     ) -> str:
         return make_key(
             "summary",
+            _CACHE_VERSION,
             content_hash(article.text),
             request.language,
             strategy,
@@ -301,7 +305,7 @@ class Pipeline:
     async def _translate_summary(
         self, summary: Summary, target_language: str, *, use_cache: bool
     ) -> tuple[Summary, Usage, bool]:
-        key = make_key("translation", content_hash(summary.raw), target_language)
+        key = make_key("translation", _CACHE_VERSION, content_hash(summary.raw), target_language)
         if self._cache is not None and use_cache:
             cached = await self._cache.get_json(key)
             if isinstance(cached, dict) and isinstance(cached.get("raw"), str):
@@ -318,7 +322,7 @@ class Pipeline:
     async def _translate_full_text(
         self, text: str, target_language: str, *, use_cache: bool
     ) -> tuple[str, Usage]:
-        key = make_key("translation_full", content_hash(text), target_language)
+        key = make_key("translation_full", _CACHE_VERSION, content_hash(text), target_language)
         if self._cache is not None and use_cache:
             cached = await self._cache.get_json(key)
             if isinstance(cached, dict) and isinstance(cached.get("text"), str):

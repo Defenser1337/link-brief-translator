@@ -19,7 +19,8 @@ quality.
 
 ## Status
 
-Under active development — see [PROJECT.md](PROJECT.md) (local) for the full plan.
+Feature-complete; see [docs/architecture.md](docs/architecture.md) for the design and decisions
+and [PROJECT.md](PROJECT.md) (local) for the working plan.
 
 | Layer | State |
 |---|---|
@@ -31,7 +32,28 @@ Under active development — see [PROJECT.md](PROJECT.md) (local) for the full p
 | SQLite URL cache and end-to-end pipeline | done |
 | FastAPI service and CLI | done |
 | Streamlit UI and Docker packaging | done |
-| Docs, diagrams and demo rehearsal | in progress |
+| Docs, diagrams and tests | done |
+
+## Architecture
+
+```
+URL ──▶ robots.txt ──▶ HTTP fetch ──(thin page)──▶ Playwright render
+                          │
+                          ▼
+                extract (readability) ──▶ clean (regex) ──▶ chunk
+                          │                                  │
+                          ▼                                  ▼
+                 article cache (URL)            single-shot / map-reduce / refine
+                                                             │
+                                                             ▼
+                                      summary cache (text hash) ──▶ translate
+                                                                       │
+                                                                       ▼
+                                              FastAPI · CLI · Streamlit UI
+```
+
+Longer version, including ADRs, cache keys and the error→HTTP mapping:
+[docs/architecture.md](docs/architecture.md).
 
 ## How fetching works
 
@@ -169,10 +191,16 @@ All settings come from environment variables (a `.env` file is read if present);
 ```bash
 uv sync                              # install deps
 uv run pre-commit install            # hooks
-uv run pytest                        # tests (unit + integration, mocked)
-uv run pytest -m slow                # integration tests with a real compact model
-uv run pytest --cov                  # coverage (gate: 70%)
+uv run pytest -m "not slow"          # unit + integration tests (mocked, fast)
+uv run pytest --cov                  # coverage (gate: 70 %)
+LBT_E2E=1 uv run pytest -m slow      # real page + real local model (opt-in)
 ```
+
+| Suite | Covers |
+|---|---|
+| `tests/unit` | robots.txt matrix, URLs, cleaner, chunker, cache TTLs, prompts, parser, strategies (scripted LLM), LLM client (`httpx2.MockTransport`), CLI, UI helpers |
+| `tests/integration` | API routes with `TestClient` + injected pipeline; pipeline with fake fetcher/LLM and real SQLite |
+| `tests/e2e` | opt-in fetch + summarize against a real model (`LBT_E2E=1`) |
 
 JS-rendered pages need a browser binary: `uv run playwright install chromium`
 (off by default).
@@ -197,6 +225,7 @@ src/lbt/
 ├── strategies/      # single-shot, map-reduce, refine + factory/auto selection
 ├── api/             # FastAPI app, routes, pydantic schemas
 ├── cli.py           # typer CLI: summarize / article / translate / cache / serve
+├── ui/app.py        # Streamlit client for the API
 └── fetch/
     ├── robots.py    # robots.txt parser + per-origin cache
     ├── http_fetcher.py  # async httpx fetcher (retries, limits)
@@ -204,6 +233,21 @@ src/lbt/
     ├── extract.py   # readability + HTML -> text
     └── fallback.py  # thin-page detection and fetch chain
 ```
+
+## Known limitations
+
+- **Extraction is heuristic.** Readability handles typical news/blog/Wikipedia pages well;
+  heavy single-page apps still need `PLAYWRIGHT_ENABLED=true`, and paywalled pages will yield
+  only the visible teaser.
+- **Summary quality follows the model.** A 1.5B model is fast and runs on 8 GB RAM but
+  occasionally merges bullets or misses details; point `LLM_MODEL` at a larger model for better
+  output — the application code does not change.
+- **Prompt changes invalidate the cache via a version constant**, but summaries produced by an
+  older *model* are reused until `CACHE_TTL_HOURS` expires or `lbt cache clear` runs.
+- **robots.txt is implemented in-house** (wildcards, anchors, longest match, `Crawl-delay`);
+  sitemaps and `Request-rate` are not supported.
+- **One process, one SQLite file.** Fine for a demo/deployment on a single host; multiple
+  replicas would need a shared cache or sticky routing.
 
 ## License
 

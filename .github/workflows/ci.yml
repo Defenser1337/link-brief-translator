@@ -20,9 +20,9 @@ jobs:
         with:
           enable-cache: true
       - name: Ruff lint
-        run: uvx ruff@0.8.4 check .
+        run: uvx ruff@0.17.1 check .
       - name: Ruff format check
-        run: uvx ruff@0.8.4 format --check .
+        run: uvx ruff@0.17.1 format --check .
 
   types:
     name: Static types (mypy)
@@ -52,7 +52,7 @@ jobs:
       - name: Install project
         run: uv sync --locked --python ${{ matrix.python-version }}
       - name: Run tests with coverage
-        run: uv run pytest --cov --cov-report=xml
+        run: uv run pytest -m "not slow" --cov --cov-report=xml
       - name: Upload coverage
         uses: actions/upload-artifact@v4
         with:
