@@ -16,11 +16,21 @@ repos:
     hooks:
       - id: mypy
         files: ^src/lbt/
+        # The hook env only has the deps below; CI runs strict mypy with the
+        # full project installed, which is the authoritative check.
+        args: [--ignore-missing-imports]
         additional_dependencies:
           - pydantic>=2.9
           - pydantic-settings>=2.6
           - structlog>=24.4
           - lxml-stubs>=0.5
+          # Typed frameworks whose decorators mypy must understand.
+          - fastapi>=0.115
+          - typer>=0.14
+          - httpx>=0.28
+          - openai>=1.55
+          # streamlit is intentionally omitted: it pulls numpy, whose stubs use
+          # Python 3.12 syntax that the pinned mypy rejects under python_version=3.11.
 
   # --- Basic hygiene ---
   - repo: https://github.com/pre-commit/pre-commit-hooks
