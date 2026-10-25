@@ -168,6 +168,11 @@ from the same image with a different command. `.github/workflows/docker.yml` bui
 to Docker Hub on `main` and version tags when the `PUSH_TO_DOCKERHUB` repository variable is
 `true` (secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`).
 
+### Demo
+
+A five-minute demo flow (Docker stack, UI, CLI, cache hit, error path) and a rehearsal checklist
+live in [docs/demo.md](docs/demo.md).
+
 ## Configuration
 
 All settings come from environment variables (a `.env` file is read if present); see

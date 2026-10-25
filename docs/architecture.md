@@ -91,8 +91,10 @@ and reduce batching.
 ### ADR-5: Content-addressed caching
 Article entries are keyed by normalized URL (TTL `CACHE_TTL_HOURS`); summary and translation
 entries by content hashes plus the options that influenced them. A changed article can never
-return a stale summary, and identical text served from mirrors still hits the cache. SQLite was
-chosen over Redis: no extra service, survives restarts, fits the ≤24 GB budget.
+return a stale summary, and identical text served from mirrors still hits the cache. Summary and
+translation keys also contain a cache version constant, so a prompt or parser change invalidates
+old entries instead of serving them. SQLite was chosen over Redis: no extra service, survives
+restarts, fits the ≤24 GB budget.
 
 ### ADR-6: One LLM client, no hardcoded models
 `LLMClient` is the only place that talks to the model. It reads `LLM_BASE_URL`, `LLM_MODEL` and
