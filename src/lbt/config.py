@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # --- Cache ---
     cache_dir: Path = Path(".cache")
     cache_ttl_hours: int = Field(default=24, ge=1)
+    #: Extra namespace for cache keys. Set it when switching to a different
+    #: model behind the same endpoint (the server's model id is not queried).
+    cache_profile: str = ""
 
     # --- Fetching ---
     fetch_user_agent: str = "lbt/0.1 (+https://github.com/defenser/link-brief-translator)"

@@ -61,7 +61,7 @@ class RefineStrategy:
             current = completion.text
 
         return StrategyResult(
-            summary=parse_summary(current),
+            summary=parse_summary(current, max_bullets=options.max_bullets),
             strategy=self.name,
             chunks=len(chunks),
             usage=usage,

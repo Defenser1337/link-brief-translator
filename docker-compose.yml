@@ -1,28 +1,39 @@
 # link-brief-translator — api + ui, with an optional local llama.cpp model.
 #
-#   docker compose up -d --build                      # api + ui, LLM from llama-server (profile below)
-#   docker compose --profile local-model up --build   # + llama.cpp serving ./models/model.gguf
+#   docker compose --profile local-model up -d --build   # api + ui + bundled llama.cpp
+#   docker compose up -d --build                          # api + ui; use a host/remote LLM_BASE_URL
 #   LLM_BASE_URL=http://host.docker.internal:11434/v1 docker compose up -d   # use a host Ollama
 #
 # API: http://localhost:8000 (docs at /docs) · UI: http://localhost:8501
 
 name: link-brief-translator
 
+# api and ui share one image. Keeping `build` on both services means Compose
+# builds it instead of trying to pull a tag that only exists locally (e.g.
+# `docker compose up ui` or a plain `docker compose pull` used to fail with
+# "pull access denied for link-brief-translator").
+x-app-image: &app-image
+  build:
+    context: .
+  image: ${DOCKER_IMAGE:-link-brief-translator:local}
+
 services:
   api:
-    build: .
-    image: ${DOCKER_IMAGE:-link-brief-translator:local}
+    <<: *app-image
     ports:
       - "8000:8000"
     environment:
       # OpenAI-compatible endpoint; defaults to the bundled llama-server profile.
       LLM_BASE_URL: ${LLM_BASE_URL:-http://llama-server:8080/v1}
-      LLM_MODEL: ${LLM_MODEL:-local-model}
+      LLM_MODEL: ${LLM_MODEL:-${LLAMA_HF_REPO:-local-model}}
       LLM_API_KEY: ${LLM_API_KEY:-not-needed}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-180}
       MAX_CONCURRENCY: ${MAX_CONCURRENCY:-4}
       CACHE_DIR: /data/cache
       CACHE_TTL_HOURS: ${CACHE_TTL_HOURS:-24}
+      # Follow the configured model so switching GGUF/model ids does not reuse
+      # summaries produced by the previous one. Override explicitly if needed.
+      CACHE_PROFILE: ${CACHE_PROFILE:-${LLM_MODEL:-${LLAMA_HF_REPO:-local-model}}}
       FETCH_USER_AGENT: ${FETCH_USER_AGENT:-lbt/0.1 (+https://github.com/defenser/link-brief-translator)}
       RESPECT_ROBOTS: ${RESPECT_ROBOTS:-true}
       PLAYWRIGHT_ENABLED: "false"
@@ -46,7 +57,7 @@ services:
       start_period: 10s
 
   ui:
-    image: ${DOCKER_IMAGE:-link-brief-translator:local}
+    <<: *app-image
     depends_on:
       api:
         condition: service_healthy
@@ -63,30 +74,56 @@ services:
       LBT_API_TIMEOUT: "900"
     ports:
       - "8501:8501"
+    # The image-level HEALTHCHECK probes port 8000 (the API); override it here.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
 
-  # Optional local model. Put a GGUF file in ./models/model.gguf and run:
+  # Optional local model:
   #   docker compose --profile local-model up --build
+  #
+  # Uses ./models/model.gguf when present. Otherwise llama-server downloads the
+  # GGUF from Hugging Face into the llama-cache volume on first start; override
+  # the repo/quant with LLAMA_HF_REPO (default: a ~1 GB Qwen2.5 1.5B Q4_K_M).
+  # 32k context split across 4 parallel slots (8k each): map-reduce sends
+  # several chunk requests at once and overflows a small shared context
+  # ("Context size has been exceeded").
   llama-server:
     image: ghcr.io/ggml-org/llama.cpp:server
     profiles:
       - local-model
-    command:
-      - -m
-      - /models/model.gguf
-      - --host
-      - 0.0.0.0
-      - --port
-      - "8080"
+    entrypoint:
+      - /bin/sh
       - -c
-      - "4096"
-      - -t
-      - "4"
+    command:
+      - |
+        set -e
+        if [ -s /models/model.gguf ]; then
+          echo "loading local model /models/model.gguf" >&2
+          exec /app/llama-server -m /models/model.gguf \
+            --host 0.0.0.0 --port 8080 -c 32768 -t 4 -np 4
+        fi
+        echo "no ./models/model.gguf; downloading $${LLAMA_HF_REPO} from Hugging Face" >&2
+        exec /app/llama-server -hf "$${LLAMA_HF_REPO}" \
+          --host 0.0.0.0 --port 8080 -c 32768 -t 4 -np 4
+    environment:
+      LLAMA_HF_REPO: ${LLAMA_HF_REPO:-Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M}
+      LLAMA_CACHE: /cache
     volumes:
       - ./models:/models:ro
+      - llama-cache:/cache
     ports:
       - "8080:8080"
     restart: unless-stopped
 
 volumes:
   cache:
+  llama-cache:

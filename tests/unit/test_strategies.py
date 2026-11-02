@@ -66,6 +66,17 @@ async def test_single_shot_summarizes() -> None:
     assert "Russian" in llm.calls[0]["messages"][0].content
 
 
+async def test_strategy_enforces_max_bullets() -> None:
+    many = '{"title": "T", "tldr": "D", "bullets": ["a", "b", "c", "d", "e"]}'
+    llm = FakeLLM(lambda messages, kwargs: many)
+    result = await SingleShotStrategy(llm).summarize(  # type: ignore[arg-type]
+        "A short article.", SummarizeOptions(max_bullets=2)
+    )
+
+    assert result.summary.bullets == ("a", "b")
+    assert '"bullets": ["a", "b"]' in result.summary.raw
+
+
 async def test_single_shot_rejects_empty_and_long_documents() -> None:
     strategy = SingleShotStrategy(FakeLLM())  # type: ignore[arg-type]
     with pytest.raises(StrategyError, match="empty"):
@@ -112,12 +123,21 @@ async def test_map_reduce_merges_notes_in_multiple_levels() -> None:
         return JSON_SUMMARY if kwargs["json_mode"] else NOTES
 
     llm = FakeLLM(handler)
-    strategy = MapReduceStrategy(llm, merge_batch_tokens=1)  # type: ignore[arg-type]
+    strategy = MapReduceStrategy(llm, merge_batch_tokens=20)  # type: ignore[arg-type]
     result = await strategy.summarize(text, SummarizeOptions(chunk_tokens=50, overlap_tokens=0))
 
     assert result.summary.title == "Retrieval"
     # map calls + at least one merge level + final reduce
     assert len(llm.calls) > result.chunks + 1
+
+
+async def test_map_reduce_rejects_unmergeable_notes() -> None:
+    def handler(messages: list[ChatMessage], kwargs: dict[str, Any]) -> str:
+        return JSON_SUMMARY if kwargs["json_mode"] else NOTES
+
+    strategy = MapReduceStrategy(FakeLLM(handler), merge_batch_tokens=1)  # type: ignore[arg-type]
+    with pytest.raises(StrategyError, match="reduce budget"):
+        await strategy.summarize(long_text(), SummarizeOptions(chunk_tokens=50, overlap_tokens=0))
 
 
 async def test_map_reduce_empty_document() -> None:

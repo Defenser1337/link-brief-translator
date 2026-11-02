@@ -53,7 +53,7 @@ class MapReduceStrategy:
                 json_mode=True,
             )
             return StrategyResult(
-                summary=parse_summary(completion.text),
+                summary=parse_summary(completion.text, max_bullets=options.max_bullets),
                 strategy=self.name,
                 chunks=1,
                 usage=completion.usage,
@@ -96,6 +96,12 @@ class MapReduceStrategy:
             partials = [c.text for c in merge_completions]
             level += 1
 
+        if len(partials) > 1 and _total_tokens(partials) > self._merge_batch_tokens:
+            raise StrategyError(
+                "Merged notes still exceed the reduce budget after "
+                f"{_MAX_LEVELS} merge levels; use refine or a model with a larger context"
+            )
+
         final = await self._llm.complete(
             reduce_messages(
                 partials,
@@ -106,7 +112,7 @@ class MapReduceStrategy:
             json_mode=True,
         )
         return StrategyResult(
-            summary=parse_summary(final.text),
+            summary=parse_summary(final.text, max_bullets=options.max_bullets),
             strategy=self.name,
             chunks=len(chunks),
             usage=usage + final.usage,

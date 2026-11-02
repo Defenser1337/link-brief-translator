@@ -45,7 +45,7 @@ class SingleShotStrategy:
             json_mode=True,
         )
         return StrategyResult(
-            summary=parse_summary(completion.text),
+            summary=parse_summary(completion.text, max_bullets=options.max_bullets),
             strategy=self.name,
             chunks=1,
             usage=completion.usage,

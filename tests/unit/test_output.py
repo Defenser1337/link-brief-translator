@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from lbt.llm.output import parse_summary
 
 
@@ -69,6 +71,15 @@ def test_as_text_and_to_dict() -> None:
     summary = parse_summary('{"title": "IR", "tldr": "Short.", "bullets": ["a", "b"]}')
     assert summary.as_text() == "# IR\n\nShort.\n\n- a\n- b"
     assert summary.to_dict() == {"title": "IR", "tldr": "Short.", "bullets": ["a", "b"]}
+
+
+def test_max_bullets_is_enforced_and_raw_is_rewritten() -> None:
+    summary = parse_summary(
+        '{"title": "IR", "tldr": "Short.", "bullets": ["a", "b", "c"]}',
+        max_bullets=2,
+    )
+    assert summary.bullets == ("a", "b")
+    assert json.loads(summary.raw) == {"title": "IR", "tldr": "Short.", "bullets": ["a", "b"]}
 
 
 def test_empty_text() -> None:

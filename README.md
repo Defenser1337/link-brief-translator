@@ -7,6 +7,35 @@ target language. Built as a small but complete software product around ready-mad
 (accessed via an OpenAI-compatible HTTP API), with a focus on infrastructure and engineering
 quality.
 
+## Quick start (Docker)
+
+```bash
+docker compose --profile local-model up --build
+```
+
+Open the UI at <http://localhost:8501> (API at <http://localhost:8000>, docs at `/docs`). The
+first start downloads a ~1.1 GB Qwen2.5-1.5B GGUF into the `llama-cache` volume; wait for the
+`llama-server` log to report that the model is loaded before the first request. The download is
+not repeated on later starts. To use a model that is already running on the host instead:
+
+```bash
+LLM_BASE_URL=http://host.docker.internal:11434/v1 LLM_MODEL=qwen2.5:1.5b \
+  docker compose up -d --build api ui
+```
+
+## Requirements
+
+- **Docker + Compose v2** for the one-command demo, or **Python 3.11+ and uv** for local runs.
+- **CPU only**; no GPU is required. The bundled 1.5B Q4 model needs roughly 2 GB of RAM, plus
+  the API/UI processes; 8 GB is comfortable and a 3B model needs about 3–4 GB more than 1.5B.
+- **Disk:** ~1.1 GB for the default 1.5B GGUF (~2 GB for 3B); the model is cached in a Docker
+  volume.
+- **Network:** outbound HTTPS to the target pages, their `robots.txt`, Hugging Face on the
+  first Docker start, and the OpenAI-compatible model endpoint (local or remote).
+- **External services:** only an OpenAI-compatible LLM endpoint. Ollama, llama.cpp, vLLM,
+  OpenRouter/Groq and other compatible APIs can be selected with environment variables; no
+  application code changes are needed.
+
 ## Features
 
 - **Asynchronous scraping** with `robots.txt` compliance, including JS-rendered pages
@@ -92,12 +121,16 @@ layers:
 
 | Layer | Key | Effect |
 |---|---|---|
-| Article | normalized URL | Repeated requests skip fetching and extraction. |
-| Summary | SHA-256 of cleaned text + language + strategy + options | Different source text (e.g. a mirror with new content) automatically misses; identical text from another URL still hits. |
-| Translation | SHA-256 of the summary + target language | Translating the same summary again is free. |
+| Article | cache version + normalized URL | Repeated requests skip fetching and extraction. |
+| Summary | cache version + `CACHE_PROFILE` + SHA-256 of cleaned text + language + strategy + options | Different source text (e.g. a mirror with new content) automatically misses; identical text from another URL still hits. |
+| Translation | cache version + `CACHE_PROFILE` + SHA-256 of the summary + target language | Translating the same summary again is free. |
 
-Cache entries are content-addressed on purpose: the cache can never serve a summary that does
-not match the article text it was produced from. `use_cache=false` bypasses reads.
+The cache version is bumped when prompts, output parsing, extraction or cleaning change.
+`CACHE_PROFILE` defaults to `LLM_MODEL@LLM_BASE_URL` (set by `Pipeline.from_settings`); the
+Compose file derives it from `LLM_MODEL`/`LLAMA_HF_REPO` so switching the bundled GGUF or model
+id misses old entries automatically. Set it explicitly for other deployments — serving a URL
+from llama.cpp under a different GGUF is otherwise invisible to the client.
+`use_cache=false` bypasses both reads and writes.
 
 ### LLM client
 
@@ -154,7 +187,8 @@ uv run streamlit run src/lbt/ui/app.py             # http://localhost:8501
 
 ```bash
 # api + ui, model served by the bundled llama.cpp profile
-mkdir -p models && cp /path/to/qwen2.5-1.5b-instruct-q4_k_m.gguf models/model.gguf
+# Use models/model.gguf if present; otherwise it downloads a GGUF on first start
+# (~1.1 GB, kept in the llama-cache volume; override with LLAMA_HF_REPO).
 docker compose --profile local-model up --build   # api :8000, ui :8501
 
 # or use a model that is already running on the host (Ollama, llama-server, ...)
@@ -185,6 +219,7 @@ All settings come from environment variables (a `.env` file is read if present);
 | `LLM_MODEL` | model id | `qwen2.5:1.5b` |
 | `LLM_API_KEY` | api key (dummy for local) | `not-needed` |
 | `CACHE_DIR` / `CACHE_TTL_HOURS` | URL cache location / lifetime | `.cache` / `24` |
+| `CACHE_PROFILE` | cache namespace; change when switching models | `LLM_MODEL@LLM_BASE_URL` |
 | `FETCH_USER_AGENT` | polite UA string | `lbt/0.1 (+repo-url)` |
 | `RESPECT_ROBOTS` | enforce robots.txt | `true` |
 | `PLAYWRIGHT_ENABLED` | JS-page fallback toggle | `false` |
@@ -247,10 +282,22 @@ src/lbt/
 - **Summary quality follows the model.** A 1.5B model is fast and runs on 8 GB RAM but
   occasionally merges bullets or misses details; point `LLM_MODEL` at a larger model for better
   output — the application code does not change.
-- **Prompt changes invalidate the cache via a version constant**, but summaries produced by an
-  older *model* are reused until `CACHE_TTL_HOURS` expires or `lbt cache clear` runs.
+- **Cache identity is configuration-based.** Prompt/parser/extraction changes bump the cache
+  version, but the server's actual model is not queried. When you switch models behind the same
+  endpoint, set `CACHE_PROFILE` (or run `lbt cache clear`), otherwise summaries from the previous
+  model are reused until `CACHE_TTL_HOURS` expires.
+- **The API is designed for a trusted local network.** There is no authentication or rate
+  limiting, and the fetcher accepts arbitrary public URLs (including redirects), so SSRF
+  protection is not implemented. The cache admin endpoints and `/article` are also unauthenticated.
+  Do not publish ports `8000`/`8080`/`8501` to an untrusted network; put an authenticating proxy
+  in front of the API or bind it to `127.0.0.1` if needed.
+- **Docker does not include browser binaries.** `PLAYWRIGHT_ENABLED` is `false` in Compose and
+  the image is built without Chromium to keep it small; JS-heavy pages work only when you install
+  Playwright locally (`uv run playwright install chromium`) or build a custom image. The plain
+  HTTP fetch and readability extraction work in Docker.
 - **robots.txt is implemented in-house** (wildcards, anchors, longest match, `Crawl-delay`);
-  sitemaps and `Request-rate` are not supported.
+  sitemaps and `Request-rate` are not supported. Redirects are followed without re-checking
+  `robots.txt` for the redirect target.
 - **One process, one SQLite file.** Fine for a demo/deployment on a single host; multiple
   replicas would need a shared cache or sticky routing.
 

@@ -151,6 +151,34 @@ async def test_use_cache_false_bypasses_cache(tmp_path: Path, article_html: str)
 
     assert len(fetcher.calls) == 2
     assert len(llm.calls) == 2
+    assert pipeline.cache is not None
+    assert await pipeline.cache.count() == 0
+
+
+async def test_cache_profile_changes_all_levels(tmp_path: Path, article_html: str) -> None:
+    store = Cache(tmp_path / "cache.sqlite3")
+    _OPEN_CACHES.append(store)
+    fetcher_a = FakeFetcher(article_html)
+    llm_a = FakeLLM(default_handler)
+    pipeline_a = Pipeline(  # type: ignore[arg-type]
+        fetcher=fetcher_a, llm=llm_a, cache=store, cache_profile="model-a"
+    )
+    fetcher_b = FakeFetcher(article_html)
+    llm_b = FakeLLM(default_handler)
+    pipeline_b = Pipeline(  # type: ignore[arg-type]
+        fetcher=fetcher_b, llm=llm_b, cache=store, cache_profile="model-b"
+    )
+
+    first = await pipeline_a.summarize(SummarizeRequest(url="https://example.com/article"))
+    second = await pipeline_b.summarize(SummarizeRequest(url="https://example.com/article"))
+
+    assert first.summary_from_cache is False
+    assert second.article_from_cache is True
+    assert second.summary_from_cache is False
+    assert len(fetcher_a.calls) == 1
+    assert len(fetcher_b.calls) == 0
+    assert len(llm_a.calls) == 1
+    assert len(llm_b.calls) == 1
 
 
 async def test_summary_cache_is_content_addressed(tmp_path: Path, article_html: str) -> None:

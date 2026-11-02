@@ -22,8 +22,9 @@ from lbt.urls import normalize_url
 
 logger = get_logger(__name__)
 
-#: Bump when prompts or output parsing change, so old summaries are not reused.
-_CACHE_VERSION = "1"
+#: Bump when prompts, output parsing, extraction or cleaning change, so old
+#: summaries and articles are not reused.
+_CACHE_VERSION = "2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +99,7 @@ class Pipeline:
         cache: Cache | None = None,
         cleaner: TextCleaner | None = None,
         translator: Translator | None = None,
+        cache_profile: str = "",
         clock: Callable[[], float] = time.perf_counter,
     ) -> None:
         self._fetcher = fetcher
@@ -105,6 +107,7 @@ class Pipeline:
         self._cache = cache
         self._cleaner = cleaner or TextCleaner()
         self._translator = translator or Translator(llm)
+        self._cache_profile = cache_profile
         self._clock = clock
 
     @classmethod
@@ -115,6 +118,7 @@ class Pipeline:
             fetcher=build_fetcher(settings),
             llm=LLMClient.from_settings(settings),
             cache=Cache.from_settings(settings),
+            cache_profile=settings.cache_profile or f"{settings.llm_model}@{settings.llm_base_url}",
         )
 
     @property
@@ -152,7 +156,7 @@ class Pipeline:
     async def get_article(self, url: str, *, use_cache: bool = True) -> FetchedArticle:
         """Fetch, extract and clean an article (cached by URL)."""
         normalized = normalize_url(url)
-        key = make_key("article", normalized)
+        key = make_key("article", _CACHE_VERSION, normalized)
 
         if self._cache is not None and use_cache:
             cached = await self._cache.get_json(key)
@@ -184,7 +188,7 @@ class Pipeline:
             language=extracted.language,
             excerpt=extracted.excerpt,
         )
-        if self._cache is not None:
+        if self._cache is not None and use_cache:
             await self._cache.set_json(key, _article_payload(article))
         logger.info(
             "pipeline.article_ready",
@@ -217,7 +221,10 @@ class Pipeline:
                 translation_usage,
                 translation_cached,
             ) = await self._translate_summary(
-                summary, request.target_language, use_cache=request.use_cache
+                summary,
+                request.target_language,
+                use_cache=request.use_cache,
+                max_bullets=request.max_bullets,
             )
             usage = usage + translation_usage
 
@@ -264,6 +271,7 @@ class Pipeline:
         return make_key(
             "summary",
             _CACHE_VERSION,
+            self._cache_profile,
             content_hash(article.text),
             request.language,
             strategy,
@@ -279,7 +287,12 @@ class Pipeline:
             cached = await self._cache.get_json(key)
             if isinstance(cached, dict) and isinstance(cached.get("raw"), str):
                 logger.info("pipeline.summary_cache_hit", url=article.url, strategy=strategy_name)
-                return parse_summary(cached["raw"]), int(cached.get("chunks", 1)), Usage(), True
+                return (
+                    parse_summary(cached["raw"], max_bullets=request.max_bullets),
+                    int(cached.get("chunks", 1)),
+                    Usage(),
+                    True,
+                )
 
         strategy = create_strategy(strategy_name, self._llm)
         result = await strategy.summarize(
@@ -290,7 +303,7 @@ class Pipeline:
                 focus=request.focus,
             ),
         )
-        if self._cache is not None:
+        if self._cache is not None and request.use_cache:
             await self._cache.set_json(
                 key,
                 {
@@ -303,26 +316,43 @@ class Pipeline:
         return result.summary, result.chunks, result.usage, False
 
     async def _translate_summary(
-        self, summary: Summary, target_language: str, *, use_cache: bool
+        self,
+        summary: Summary,
+        target_language: str,
+        *,
+        use_cache: bool,
+        max_bullets: int | None = None,
     ) -> tuple[Summary, Usage, bool]:
-        key = make_key("translation", _CACHE_VERSION, content_hash(summary.raw), target_language)
+        key = make_key(
+            "translation",
+            _CACHE_VERSION,
+            self._cache_profile,
+            content_hash(summary.raw),
+            target_language,
+        )
         if self._cache is not None and use_cache:
             cached = await self._cache.get_json(key)
             if isinstance(cached, dict) and isinstance(cached.get("raw"), str):
                 logger.info("pipeline.translation_cache_hit", target_language=target_language)
-                return parse_summary(cached["raw"]), Usage(), True
+                return parse_summary(cached["raw"], max_bullets=max_bullets), Usage(), True
 
         translated, usage = await self._translator.translate_summary(
-            summary, target_language=target_language
+            summary, target_language=target_language, max_bullets=max_bullets
         )
-        if self._cache is not None:
+        if self._cache is not None and use_cache:
             await self._cache.set_json(key, {"raw": translated.raw})
         return translated, usage, False
 
     async def _translate_full_text(
         self, text: str, target_language: str, *, use_cache: bool
     ) -> tuple[str, Usage]:
-        key = make_key("translation_full", _CACHE_VERSION, content_hash(text), target_language)
+        key = make_key(
+            "translation_full",
+            _CACHE_VERSION,
+            self._cache_profile,
+            content_hash(text),
+            target_language,
+        )
         if self._cache is not None and use_cache:
             cached = await self._cache.get_json(key)
             if isinstance(cached, dict) and isinstance(cached.get("text"), str):
@@ -331,7 +361,7 @@ class Pipeline:
         translated, usage = await self._translator.translate_document(
             text, target_language=target_language
         )
-        if self._cache is not None:
+        if self._cache is not None and use_cache:
             await self._cache.set_json(key, {"text": translated})
         return translated, usage
 

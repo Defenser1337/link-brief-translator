@@ -85,8 +85,13 @@ def _bullets(payload: dict[str, Any]) -> tuple[str, ...]:
     return ()
 
 
-def parse_summary(text: str) -> Summary:
-    """Parse a model answer into a :class:`Summary`, falling back to plain text."""
+def parse_summary(text: str, *, max_bullets: int | None = None) -> Summary:
+    """Parse a model answer into a :class:`Summary`, falling back to plain text.
+
+    ``max_bullets`` enforces the requested bullet limit after parsing. Small
+    models regularly ignore the prompt limit, so the domain result (and the
+    ``raw`` text reused by translation/cache) is capped here.
+    """
     raw = text.strip()
     payload = _find_json_object(_strip_fences(raw))
 
@@ -95,7 +100,7 @@ def parse_summary(text: str) -> Summary:
         tldr = _first_str(payload, _TLDR_KEYS)
         bullets = _bullets(payload)
         if title or tldr or bullets:
-            return Summary(title=title, tldr=tldr, bullets=bullets, raw=raw)
+            return _limit_bullets(Summary(title, tldr, bullets, raw), max_bullets)
 
     lines = [line.strip() for line in _strip_fences(raw).splitlines() if line.strip()]
     bullet_lines = tuple(
@@ -105,7 +110,23 @@ def parse_summary(text: str) -> Summary:
 
     title = plain_lines[0].lstrip("# ").strip() if plain_lines else ""
     body = " ".join(plain_lines[1:]).strip() if len(plain_lines) > 1 else ""
-    return Summary(title=title, tldr=body or title, bullets=bullet_lines, raw=raw)
+    return _limit_bullets(
+        Summary(title, body or title, bullet_lines, raw),
+        max_bullets,
+    )
+
+
+def _limit_bullets(summary: Summary, max_bullets: int | None) -> Summary:
+    """Return ``summary`` with at most ``max_bullets`` bullets."""
+    if max_bullets is None or len(summary.bullets) <= max_bullets:
+        return summary
+
+    bullets = summary.bullets[: max(0, max_bullets)]
+    raw = json.dumps(
+        {"title": summary.title, "tldr": summary.tldr, "bullets": list(bullets)},
+        ensure_ascii=False,
+    )
+    return Summary(title=summary.title, tldr=summary.tldr, bullets=bullets, raw=raw)
 
 
 def _is_bullet(line: str) -> bool:

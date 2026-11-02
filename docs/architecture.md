@@ -42,7 +42,10 @@ document describes the module layout, the data flow and the decisions behind it.
 
 Three cache layers sit beside the flow: article (normalized URL), summary (SHA-256 of the
 cleaned text + language + strategy + options) and translation (SHA-256 of the summary + target
-language). Only content-addressed summary/translation entries can be reused across URLs.
+language). Article keys carry a cache version so prompt/parser/extraction changes invalidate
+them; summary and translation keys also carry the `CACHE_PROFILE` namespace, so moving to
+another model does not serve stale results. Only content-addressed summary/translation entries
+can be reused across URLs.
 
 ## Modules
 
@@ -91,10 +94,11 @@ and reduce batching.
 ### ADR-5: Content-addressed caching
 Article entries are keyed by normalized URL (TTL `CACHE_TTL_HOURS`); summary and translation
 entries by content hashes plus the options that influenced them. A changed article can never
-return a stale summary, and identical text served from mirrors still hits the cache. Summary and
-translation keys also contain a cache version constant, so a prompt or parser change invalidates
-old entries instead of serving them. SQLite was chosen over Redis: no extra service, survives
-restarts, fits the ≤24 GB budget.
+return a stale summary, and identical text served from mirrors still hits the cache. All keys
+contain a cache version constant, and summary/translation keys also carry a `CACHE_PROFILE`
+namespace, so a prompt/parser/extraction change or a model switch invalidates old entries
+instead of serving them. SQLite was chosen over Redis: no extra service, survives restarts, fits
+the ≤24 GB budget.
 
 ### ADR-6: One LLM client, no hardcoded models
 `LLMClient` is the only place that talks to the model. It reads `LLM_BASE_URL`, `LLM_MODEL` and

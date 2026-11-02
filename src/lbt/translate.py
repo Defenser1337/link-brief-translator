@@ -54,14 +54,18 @@ class Translator:
         return TranslationResult(completion.text, target_language, completion.usage)
 
     async def translate_summary(
-        self, summary: Summary, *, target_language: str
+        self,
+        summary: Summary,
+        *,
+        target_language: str,
+        max_bullets: int | None = None,
     ) -> tuple[Summary, Usage]:
         """Translate a structured summary, keeping its shape."""
         if not summary.raw.strip():
             return summary, Usage()
 
         result = await self.translate(summary.raw, target_language=target_language)
-        return parse_summary(result.text), result.usage
+        return parse_summary(result.text, max_bullets=max_bullets), result.usage
 
     async def translate_document(
         self,
