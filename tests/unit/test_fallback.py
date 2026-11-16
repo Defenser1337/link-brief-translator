@@ -79,14 +79,14 @@ async def test_aclose_closes_both_transports() -> None:
 
 async def test_build_fetcher_without_playwright() -> None:
     fetcher = build_fetcher(Settings(_env_file=None, playwright_enabled=False))
-    assert fetcher._fallback is None
+    assert fetcher.fallback._fallback is None
     await fetcher.aclose()
 
 
 async def test_build_fetcher_with_playwright_shares_robots_cache() -> None:
     fetcher = build_fetcher(Settings(_env_file=None, playwright_enabled=True))
-    assert isinstance(fetcher._fallback, PlaywrightFetcher)
-    assert fetcher._fallback._robots is fetcher._primary.robots
+    assert isinstance(fetcher.fallback._fallback, PlaywrightFetcher)
+    assert fetcher.fallback._fallback._robots is fetcher.fallback._primary.robots
     await fetcher.aclose()
 
 

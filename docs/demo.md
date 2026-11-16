@@ -1,6 +1,6 @@
 # Demo script
 
-A five-minute walkthrough for the project presentation. Rehearse once end-to-end on the
+A ten-minute walkthrough for the project presentation. Rehearse once end-to-end on the
 presentation machine; the numbers below are targets, not guarantees.
 
 ## Prerequisites
@@ -19,7 +19,8 @@ presentation machine; the numbers below are targets, not guarantees.
    docker compose --profile local-model up --build
    ```
 
-   While it builds, mention the architecture: fetch → clean → chunk → strategy → cache.
+   While it builds, mention the architecture: fetch → clean → chunk → strategy → cache →
+   background job → export.
 
 2. **Health check** — show that the model is configured, not hardcoded:
 
@@ -27,20 +28,27 @@ presentation machine; the numbers below are targets, not guarantees.
    curl -s http://localhost:8000/health | python -m json.tool
    ```
 
-3. **UI: short article** (~15 s) — paste a Wikipedia URL, language `ru`, strategy `auto`.
-   Point out the structured result (title / TLDR / bullets) and the translation.
+3. **UI: batch of links** (~2 min) — paste two URLs, choose language `ru`, length `short`,
+   strategy `auto`, and submit. Show the job history, per-URL status, chunk progress and the
+   Markdown/JSON download buttons.
 
-4. **CLI: long article** (~60 s) — `map-reduce` on a longer page:
+4. **CLI: long article** (~2 min) — `map-reduce` on a longer page:
 
    ```bash
    lbt summarize https://en.wikipedia.org/wiki/Information_retrieval \
-     --lang ru --strategy map-reduce
+     --lang ru --length short --strategy map-reduce
    ```
 
 5. **Cache hit** (~1 s) — repeat the same command (or `lbt cache stats`) and show that the
    second call returns immediately with an increased hit count.
 
-6. **API failure path** (~5 s) — show clean error mapping:
+6. **Export and API contract** (~1 min) — show a completed job's Markdown export and the
+   OpenAPI page at `http://localhost:8000/docs`.
+
+7. **RSS digest** (~1 min) — add a feed in the UI, press "Create digest now" and open the
+   resulting job; note that `RSS_HOUR`/`RSS_TIMEZONE` schedule the same flow daily.
+
+8. **API failure path** (~5 s) — show clean error mapping:
 
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' \
@@ -49,8 +57,9 @@ presentation machine; the numbers below are targets, not guarantees.
    # 422 from request validation; domain errors map to 400/403/422/502/503
    ```
 
-7. **Wrap up** — tests (`230 passed`, coverage `94 %`), CI matrix, Docker image, one
-   `docker compose up` to reproduce.
+9. **Wrap up** — tests (`246 passed`, coverage `93 %`), Ruff/mypy, CI matrix, Docker image,
+   one `docker compose up` to reproduce. Mention the remaining evaluation run if its
+   final 50-article report is not yet in the repository.
 
 ## Rehearsal checklist
 
@@ -58,6 +67,7 @@ presentation machine; the numbers below are targets, not guarantees.
 - [ ] UI reaches the API (`LBT_API_URL` correct inside compose).
 - [ ] Cold `map-reduce` run finishes well inside the demo slot; if not, use a shorter article.
 - [ ] Cache-hit step is actually a hit (do not clear the cache right before the demo).
+- [ ] Batch job finishes and both export formats download.
 - [ ] Error step returns 422/502 quickly, without a traceback on screen.
 - [ ] Terminal and browser font sizes are readable from the back of the room.
 

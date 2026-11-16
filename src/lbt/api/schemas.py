@@ -24,6 +24,7 @@ class SummarizeIn(BaseModel):
         default="en", min_length=2, max_length=16, description="Summary language."
     )
     strategy: StrategyName = "auto"
+    length: Literal["short", "medium", "long"] = "medium"
     max_bullets: int = Field(default=7, ge=1, le=20)
     focus: str | None = Field(default=None, max_length=200)
     target_language: str | None = Field(
@@ -42,6 +43,7 @@ class SummarizeIn(BaseModel):
             url=self.url,
             language=self.language,
             strategy=self.strategy,
+            length=self.length,
             max_bullets=self.max_bullets,
             focus=self.focus,
             target_language=self.target_language,
@@ -186,3 +188,27 @@ class CacheStatsOut(BaseModel):
     hits: int
     misses: int
     hit_rate: float
+
+
+class JobIn(BaseModel):
+    """A batch of URLs with shared summarization options."""
+
+    model_config = ConfigDict(extra="forbid")
+    urls: list[str] = Field(min_length=1, max_length=50)
+    language: str = Field(default="en", min_length=2, max_length=16)
+    strategy: StrategyName = "auto"
+    length: Literal["short", "medium", "long"] = "medium"
+    max_bullets: int = Field(default=7, ge=1, le=20)
+    focus: str | None = Field(default=None, max_length=200)
+    target_language: str | None = Field(default=None, min_length=2, max_length=16)
+    translate_full_text: bool = False
+    use_cache: bool = True
+
+    @field_validator("urls")
+    @classmethod
+    def validate_urls(cls, urls: list[str]) -> list[str]:
+        return [normalize_url(url) for url in urls]
+
+
+class RSSIn(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)

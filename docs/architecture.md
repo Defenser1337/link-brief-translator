@@ -139,3 +139,26 @@ Each response carries `X-Request-ID`, which is also bound into every log event f
 CI runs Ruff (lint + format), mypy (strict, `src/lbt`), pytest with coverage on Python 3.11 and
 3.12, and fails below 70 % coverage. The UI is excluded from coverage but its helpers are
 tested.
+
+## Background jobs, progress and digests
+
+`POST /jobs` validates a batch of at most 50 URLs and persists a job in
+`CACHE_DIR/jobs.sqlite3`. The application starts an asyncio task, limits concurrent
+articles with a semaphore, and persists each article's stage, chunk counters,
+result or error. Strategy callbacks report completed map/refine chunks; translation
+reports its own chunks. Reduce is a separate stage, so a completed chunk bar does
+not mean the whole job has finished. `GET /jobs` and `GET /jobs/{id}` expose the
+history and `GET /jobs/{id}/export` returns Markdown or JSON. Partial failures are
+kept per URL. On process restart unfinished jobs are marked failed; restart or
+retry them explicitly. This in-process worker and scheduler assume a single API
+process, and job history does not expire with the article cache.
+
+The UI sends a batch job and polls the history in a Streamlit fragment. RSS feeds
+are stored in the same database. APScheduler runs daily at `RSS_HOUR` in
+`RSS_TIMEZONE`; new links become a digest job, successful links are deduplicated,
+and failed links are retried by a subsequent digest. YouTube URLs go through a
+transcript adapter; normal HTTP extraction remains the fallback for other hosts.
+
+The requested `short`, `medium` and `long` summaries are capped at 80, 160 and
+300 words, respectively, including the title. Whole bullet points that no longer
+fit are omitted. Chunk token counts are estimates rather than exact model tokens.

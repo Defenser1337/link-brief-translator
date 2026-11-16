@@ -168,6 +168,7 @@ def summarize(
         str, typer.Option(help="auto | single-shot | map-reduce | refine")
     ] = "auto",
     max_bullets: Annotated[int, typer.Option(help="Maximum number of bullets.")] = 7,
+    length: Annotated[str, typer.Option(help="short | medium | long")] = "medium",
     focus: Annotated[str | None, typer.Option(help="Optional aspect to emphasise.")] = None,
     full_text: Annotated[
         bool, typer.Option("--full-text", help="Also translate the whole article text.")
@@ -176,8 +177,13 @@ def summarize(
     as_json: AsJson = False,
 ) -> None:
     """Fetch URL, summarize it and optionally translate the result."""
+    if length not in ("short", "medium", "long"):
+        raise typer.BadParameter("Choose short, medium or long", param_hint="--length")
+    from typing import Literal, cast
+
     request = SummarizeRequest(
         url=url,
+        length=cast(Literal["short", "medium", "long"], length),
         language=lang,
         strategy=strategy,
         max_bullets=max_bullets,

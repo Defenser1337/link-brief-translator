@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
-from lbt.chunk.chunker import chunk_text, estimate_tokens
+from lbt.chunk.chunker import Chunk, chunk_text, estimate_tokens
 from lbt.errors import StrategyError
-from lbt.llm.client import LLMClient
+from lbt.llm.client import Completion, LLMClient
 from lbt.llm.output import parse_summary
 from lbt.llm.prompts import map_messages, merge_notes_messages, reduce_messages, summarize_messages
 from lbt.strategies.base import StrategyResult, SummarizeOptions, sum_usage
@@ -40,6 +40,9 @@ class MapReduceStrategy:
         if not chunks:
             raise StrategyError("Document produced no chunks")
 
+        if options.progress:
+            options.progress("summarize", 0, len(chunks))
+
         # Very short documents do not benefit from a map phase.
         if len(chunks) == 1:
             completion = await self._llm.complete(
@@ -52,6 +55,8 @@ class MapReduceStrategy:
                 max_tokens=options.max_output_tokens,
                 json_mode=True,
             )
+            if options.progress:
+                options.progress("summarize", 1, 1)
             return StrategyResult(
                 summary=parse_summary(completion.text, max_bullets=options.max_bullets),
                 strategy=self.name,
@@ -59,20 +64,24 @@ class MapReduceStrategy:
                 usage=completion.usage,
             )
 
-        map_completions = await asyncio.gather(
-            *(
-                self._llm.complete(
-                    map_messages(
-                        chunk.text,
-                        language=options.language,
-                        part=chunk.index + 1,
-                        total=len(chunks),
-                    ),
-                    max_tokens=options.max_output_tokens,
-                )
-                for chunk in chunks
+        completed = 0
+
+        async def map_chunk(chunk: Chunk) -> Completion:
+            nonlocal completed
+            completion = await self._llm.complete(
+                map_messages(
+                    chunk.text, language=options.language, part=chunk.index + 1, total=len(chunks)
+                ),
+                max_tokens=options.max_output_tokens,
             )
-        )
+            completed += 1
+            if options.progress:
+                options.progress("summarize", completed, len(chunks))
+            return completion
+
+        map_completions = await asyncio.gather(*(map_chunk(chunk) for chunk in chunks))
+        if options.progress:
+            options.progress("reduce", len(chunks), len(chunks))
         usage = sum_usage(completion.usage for completion in map_completions)
         partials: list[str] = [c.text for c in map_completions]
 

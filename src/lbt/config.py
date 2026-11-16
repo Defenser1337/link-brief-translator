@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     cache_profile: str = ""
 
     # --- Fetching ---
-    fetch_user_agent: str = "lbt/0.1 (+https://github.com/defenser/link-brief-translator)"
+    fetch_user_agent: str = "lbt/0.1 (+https://github.com/Defenser1337/link-brief-translator)"
     fetch_timeout_seconds: float = Field(default=20.0, gt=0)
     fetch_max_retries: int = Field(default=2, ge=0, le=10)
     fetch_max_bytes: int = Field(default=10 * 1024 * 1024, gt=0)
@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     respect_robots: bool = True
     playwright_enabled: bool = False
     playwright_timeout_seconds: float = Field(default=30.0, gt=0)
+
+    # --- Daily RSS digests ---
+    rss_hour: int = Field(default=8, ge=0, le=23)
+    rss_timezone: str = "UTC"
 
     # --- Logging ---
     log_level: str = "INFO"

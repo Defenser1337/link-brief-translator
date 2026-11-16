@@ -9,6 +9,7 @@ from lbt.fetch.extract import Article, extract_article, html_to_text, is_thin
 from lbt.fetch.fallback import FallbackFetcher
 from lbt.fetch.http_fetcher import HttpFetcher
 from lbt.fetch.robots import RobotsChecker, RobotsPolicy, parse_robots
+from lbt.fetch.youtube import YouTubeFetcher
 
 __all__ = [
     "Article",
@@ -28,7 +29,7 @@ __all__ = [
 ]
 
 
-def build_fetcher(settings: Settings | None = None) -> FallbackFetcher:
+def build_fetcher(settings: Settings | None = None) -> YouTubeFetcher:
     """Build the HTTP fetcher (plus optional Playwright fallback) from settings."""
     settings = settings or get_settings()
     http_fetcher = HttpFetcher.from_settings(settings)
@@ -42,4 +43,4 @@ def build_fetcher(settings: Settings | None = None) -> FallbackFetcher:
         if settings.playwright_enabled
         else None
     )
-    return FallbackFetcher(http_fetcher, browser)
+    return YouTubeFetcher(FallbackFetcher(http_fetcher, browser), http_fetcher.robots)

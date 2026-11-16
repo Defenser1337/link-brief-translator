@@ -34,6 +34,8 @@ class SingleShotStrategy:
                 f"(~{tokens} tokens > {self._max_input_tokens}); use map-reduce or refine"
             )
 
+        if options.progress:
+            options.progress("summarize", 0, 1)
         completion = await self._llm.complete(
             summarize_messages(
                 text,
@@ -44,6 +46,8 @@ class SingleShotStrategy:
             max_tokens=options.max_output_tokens,
             json_mode=True,
         )
+        if options.progress:
+            options.progress("summarize", 1, 1)
         return StrategyResult(
             summary=parse_summary(completion.text, max_bullets=options.max_bullets),
             strategy=self.name,

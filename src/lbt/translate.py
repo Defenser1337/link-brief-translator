@@ -8,9 +8,11 @@ and re-parsed into a :class:`~lbt.llm.output.Summary`.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from lbt.chunk.chunker import DEFAULT_MAX_TOKENS, chunk_text
+from lbt.errors import LLMError
 from lbt.llm.client import LLMClient, Usage
 from lbt.llm.output import Summary, parse_summary
 from lbt.llm.prompts import translate_messages
@@ -44,6 +46,8 @@ class Translator:
             translate_messages(text, target_language=target_language),
             max_tokens=self._max_tokens,
         )
+        if completion.finish_reason == "length":
+            raise LLMError("Translation exceeded the output token limit; use smaller chunks")
         logger.info(
             "translate.done",
             target_language=target_language,
@@ -72,20 +76,27 @@ class Translator:
         text: str,
         *,
         target_language: str,
-        chunk_tokens: int = DEFAULT_MAX_TOKENS,
+        chunk_tokens: int = DEFAULT_MAX_TOKENS // 2,
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> tuple[str, Usage]:
         """Translate a long document chunk by chunk (chunks run concurrently)."""
         if not text.strip():
             return "", Usage()
 
         chunks = chunk_text(text, max_tokens=chunk_tokens, overlap_tokens=0)
-        if len(chunks) <= 1:
-            result = await self.translate(text, target_language=target_language)
-            return result.text, result.usage
+        if progress:
+            progress("translate", 0, len(chunks))
+        completed = 0
 
-        results = await asyncio.gather(
-            *(self.translate(chunk.text, target_language=target_language) for chunk in chunks)
-        )
+        async def translate_chunk(chunk_text: str) -> TranslationResult:
+            nonlocal completed
+            result = await self.translate(chunk_text, target_language=target_language)
+            completed += 1
+            if progress:
+                progress("translate", completed, len(chunks))
+            return result
+
+        results = await asyncio.gather(*(translate_chunk(chunk.text) for chunk in chunks))
         total = Usage()
         for result in results:
             total = total + result.usage

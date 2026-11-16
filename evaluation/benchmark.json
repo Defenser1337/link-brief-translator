@@ -1,0 +1,20 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M",
+  "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.39",
+  "processor": "x86_64",
+  "input": "evaluation/benchmark-article.txt",
+  "repeats": 3,
+  "seconds": {
+    "1": [
+      22.120272886997554,
+      21.434109665002325,
+      23.049406272999477
+    ],
+    "4": [
+      20.30786149400228,
+      20.130688486999134,
+      21.771411063004052
+    ]
+  },
+  "speedup": 1.070629007111672
+}

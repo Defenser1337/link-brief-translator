@@ -28,10 +28,15 @@ dependencies = [
     "streamlit>=1.40",
     # CLI
     "typer>=0.14",
+    "youtube-transcript-api>=1.2.5",
+    "rouge-score>=0.1.2",
+    "datasets>=5.2.0",
+    "apscheduler>=3.11.3",
+    "feedparser>=6.0.14",
 ]
 
 [project.urls]
-Repository = "https://github.com/defenser/link-brief-translator"
+Repository = "https://github.com/Defenser1337/link-brief-translator"
 
 [project.scripts]
 lbt = "lbt.cli:app"
@@ -79,6 +84,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "RUF001", "RUF002", "RUF003"]
+"scripts/**" = ["RUF001", "RUF002", "RUF003"]
 "src/lbt/cli.py" = ["T201"]  # typer.echo is allowed, print is not; keep guard
 
 [tool.mypy]

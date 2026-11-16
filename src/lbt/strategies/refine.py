@@ -33,6 +33,8 @@ class RefineStrategy:
         if not chunks:
             raise StrategyError("Document produced no chunks")
 
+        if options.progress:
+            options.progress("summarize", 0, len(chunks))
         first = await self._llm.complete(
             summarize_messages(
                 chunks[0].text,
@@ -45,6 +47,8 @@ class RefineStrategy:
         )
         usage = first.usage
         current = first.text
+        if options.progress:
+            options.progress("summarize", 1, len(chunks))
 
         for chunk in chunks[1:]:
             completion = await self._llm.complete(
@@ -59,6 +63,8 @@ class RefineStrategy:
             )
             usage = usage + completion.usage
             current = completion.text
+            if options.progress:
+                options.progress("summarize", chunk.index + 1, len(chunks))
 
         return StrategyResult(
             summary=parse_summary(current, max_bullets=options.max_bullets),

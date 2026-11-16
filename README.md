@@ -45,11 +45,16 @@ LLM_BASE_URL=http://host.docker.internal:11434/v1 LLM_MODEL=qwen2.5:1.5b \
 - **Translation** into a target language via the same LLM endpoint.
 - **URL-based cache** — repeated requests are served instantly.
 - **FastAPI** (REST API) + **Streamlit** (web UI) + **CLI**.
+- **Background jobs** for lists of URLs with progress, persistent history and Markdown/JSON exports.
+- **YouTube transcripts** and daily RSS digests (configure `RSS_HOUR` / `RSS_TIMEZONE`).
 
 ## Status
 
-Feature-complete; see [docs/architecture.md](docs/architecture.md) for the design and decisions
-and [PROJECT.md](PROJECT.md) (local) for the working plan.
+The application supports batch jobs, progress, exports, RSS digests, and YouTube transcripts.
+The 50-article Gazeta evaluation is complete; see
+[docs/evaluation-report.md](docs/evaluation-report.md) for the results and
+[docs/evaluation.md](docs/evaluation.md) for the procedure. Architecture decisions are in
+[docs/architecture.md](docs/architecture.md).
 
 | Layer | State |
 |---|---|
@@ -62,6 +67,9 @@ and [PROJECT.md](PROJECT.md) (local) for the working plan.
 | FastAPI service and CLI | done |
 | Streamlit UI and Docker packaging | done |
 | Docs, diagrams and tests | done |
+| Background jobs, batch URLs, length, UI progress/history | implemented |
+| Strategy evaluation on 50 Gazeta articles and concurrency benchmark | done; see [docs/evaluation-report.md](docs/evaluation-report.md) |
+| YouTube transcripts and optional RSS digest | implemented |
 
 ## Architecture
 
@@ -142,7 +150,7 @@ timeouts / connection errors / 429 / 5xx, and per-call token accounting with str
 
 ```bash
 lbt serve                                   # FastAPI on http://127.0.0.1:8000 (docs at /docs)
-lbt summarize https://en.wikipedia.org/wiki/Information_retrieval --lang ru --strategy map-reduce
+lbt summarize https://en.wikipedia.org/wiki/Information_retrieval --lang ru --length short --strategy map-reduce
 lbt summarize <url> --to de --full-text     # summary + full text in German
 lbt article <url>                           # cleaned text only (debugging extraction)
 lbt translate "Hello world" --to ru
@@ -154,6 +162,11 @@ lbt cache stats
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/summarize` | Fetch + summarize + optional translation. |
+| `POST` / `GET` | `/jobs` | Create a background job with a list of URLs / list history. |
+| `GET` | `/jobs/{id}` | Job status, per-URL results and chunk progress. |
+| `GET` | `/jobs/{id}/export?format=md\|json` | Download completed or failed jobs. |
+| `GET` / `POST` / `DELETE` | `/rss` | List, add and remove subscriptions. |
+| `POST` | `/rss/digest` | Create a digest job from new feed entries. |
 | `GET` | `/article?url=...` | Cleaned article text only. |
 | `POST` | `/translate` | Translate arbitrary text. |
 | `GET` | `/health` | Version, model, strategies, cache state. |
@@ -204,8 +217,8 @@ to Docker Hub on `main` and version tags when the `PUSH_TO_DOCKERHUB` repository
 
 ### Demo
 
-A five-minute demo flow (Docker stack, UI, CLI, cache hit, error path) and a rehearsal checklist
-live in [docs/demo.md](docs/demo.md).
+A ten-minute demo flow (Docker stack, UI, CLI, batch job, cache hit, error path) and a rehearsal
+checklist live in [docs/demo.md](docs/demo.md).
 
 ## Configuration
 
@@ -274,6 +287,13 @@ src/lbt/
     └── fallback.py  # thin-page detection and fetch chain
 ```
 
+## Evaluation and benchmarking
+
+The completed 50-article Gazeta run is in
+[docs/evaluation-report.md](docs/evaluation-report.md) (single-shot ROUGE-L 0.144,
+map-reduce 0.130, refine 0.134). [docs/evaluation.md](docs/evaluation.md) documents the
+protocol, embedding endpoint configuration and sequential/parallel benchmark.
+
 ## Known limitations
 
 - **Extraction is heuristic.** Readability handles typical news/blog/Wikipedia pages well;
@@ -298,6 +318,9 @@ src/lbt/
 - **robots.txt is implemented in-house** (wildcards, anchors, longest match, `Crawl-delay`);
   sitemaps and `Request-rate` are not supported. Redirects are followed without re-checking
   `robots.txt` for the redirect target.
+- **Jobs run in one API process.** Interrupted jobs are marked failed on restart; history is persisted. RSS scheduling also assumes one API process.
+- **Summary length is a maximum.** `short`/`medium`/`long` cap the result to 80/160/300 words, including title; the model may generate less. Translation length can differ. Token counts for input chunks are estimates.
+- **YouTube captions** require a public Russian or English transcript; availability depends on YouTube.
 - **One process, one SQLite file.** Fine for a demo/deployment on a single host; multiple
   replicas would need a shared cache or sticky routing.
 

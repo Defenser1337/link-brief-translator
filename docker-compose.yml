@@ -34,9 +34,11 @@ services:
       # Follow the configured model so switching GGUF/model ids does not reuse
       # summaries produced by the previous one. Override explicitly if needed.
       CACHE_PROFILE: ${CACHE_PROFILE:-${LLM_MODEL:-${LLAMA_HF_REPO:-local-model}}}
-      FETCH_USER_AGENT: ${FETCH_USER_AGENT:-lbt/0.1 (+https://github.com/defenser/link-brief-translator)}
+      FETCH_USER_AGENT: ${FETCH_USER_AGENT:-lbt/0.1 (+https://github.com/Defenser1337/link-brief-translator)}
       RESPECT_ROBOTS: ${RESPECT_ROBOTS:-true}
       PLAYWRIGHT_ENABLED: "false"
+      RSS_HOUR: ${RSS_HOUR:-8}
+      RSS_TIMEZONE: ${RSS_TIMEZONE:-UTC}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
     volumes:

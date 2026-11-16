@@ -60,9 +60,19 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         configure_logging(settings)
         app.state.pipeline = factory()
+        from lbt.jobs import JobManager
+
+        app.state.jobs = JobManager(
+            settings.cache_dir / "jobs.sqlite3", app.state.pipeline, settings.max_concurrency
+        )
+        from lbt.rss import RSSService
+
+        app.state.rss = RSSService(app.state.jobs, settings.rss_hour, settings.rss_timezone)
         try:
             yield
         finally:
+            app.state.rss.close()
+            await app.state.jobs.close()
             await app.state.pipeline.aclose()
 
     app = FastAPI(

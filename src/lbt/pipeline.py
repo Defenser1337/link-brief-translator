@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from typing import Literal
 
 from lbt.cache import Cache, content_hash, make_key
 from lbt.chunk.chunker import estimate_tokens
@@ -61,6 +63,8 @@ class SummarizeRequest:
     target_language: str | None = None
     translate_full_text: bool = False
     use_cache: bool = True
+    length: Literal["short", "medium", "long"] = "medium"
+    progress: Callable[[str, int, int], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +139,10 @@ class Pipeline:
 
     async def translate_text(self, text: str, *, target_language: str) -> TranslationResult:
         """Translate free text (used by the API's /translate endpoint)."""
-        return await self._translator.translate(text, target_language=target_language)
+        translated, usage = await self._translator.translate_document(
+            text, target_language=target_language
+        )
+        return TranslationResult(translated, target_language, usage)
 
     async def aclose(self) -> None:
         """Release network connections and the cache."""
@@ -205,6 +212,8 @@ class Pipeline:
         """Run the full pipeline for one request."""
         started = self._clock()
         normalized = normalize_url(request.url)
+        if request.progress:
+            request.progress("fetch", 0, 0)
         article = await self.get_article(normalized, use_cache=request.use_cache)
         strategy_name = select_strategy_name(article.text, requested=request.strategy)
 
@@ -216,6 +225,10 @@ class Pipeline:
         translated_text: str | None = None
         translation_cached = False
         if request.target_language:
+            if request.progress:
+                # The summary is translated as one document; report it as one
+                # unit so the job's chunk counters never drop back to 0/0.
+                request.progress("translate", 0, 1)
             (
                 translated_summary,
                 translation_usage,
@@ -227,10 +240,15 @@ class Pipeline:
                 max_bullets=request.max_bullets,
             )
             usage = usage + translation_usage
+            if request.progress:
+                request.progress("translate", 1, 1)
 
             if request.translate_full_text:
                 translated_text, full_usage = await self._translate_full_text(
-                    article.text, request.target_language, use_cache=request.use_cache
+                    article.text,
+                    request.target_language,
+                    use_cache=request.use_cache,
+                    progress=request.progress,
                 )
                 usage = usage + full_usage
 
@@ -276,6 +294,7 @@ class Pipeline:
             request.language,
             strategy,
             str(request.max_bullets),
+            request.length,
             request.focus or "",
         )
 
@@ -300,8 +319,21 @@ class Pipeline:
             SummarizeOptions(
                 language=request.language,
                 max_bullets=request.max_bullets,
-                focus=request.focus,
+                focus=" ".join(
+                    filter(
+                        None,
+                        [
+                            request.focus,
+                            f"Keep the summary under {length_words(request.length)} words.",
+                        ],
+                    )
+                ),
+                max_output_tokens={"short": 256, "medium": 512, "long": 768}[request.length],
+                progress=request.progress,
             ),
+        )
+        result = replace(
+            result, summary=limit_summary(result.summary, length_words(request.length))
         )
         if self._cache is not None and request.use_cache:
             await self._cache.set_json(
@@ -344,7 +376,12 @@ class Pipeline:
         return translated, usage, False
 
     async def _translate_full_text(
-        self, text: str, target_language: str, *, use_cache: bool
+        self,
+        text: str,
+        target_language: str,
+        *,
+        use_cache: bool,
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> tuple[str, Usage]:
         key = make_key(
             "translation_full",
@@ -359,7 +396,7 @@ class Pipeline:
                 return str(cached["text"]), Usage()
 
         translated, usage = await self._translator.translate_document(
-            text, target_language=target_language
+            text, target_language=target_language, progress=progress
         )
         if self._cache is not None and use_cache:
             await self._cache.set_json(key, {"text": translated})
@@ -380,3 +417,30 @@ def _article_payload(article: FetchedArticle) -> dict[str, str | None]:
         "language": article.language,
         "excerpt": article.excerpt,
     }
+
+
+def length_words(length: str) -> int:
+    return {"short": 80, "medium": 160, "long": 300}[length]
+
+
+def limit_summary(summary: Summary, maximum: int) -> Summary:
+    """Apply a hard word limit even when a model ignores the prompt."""
+    remaining = maximum
+
+    def take(value: str) -> str:
+        nonlocal remaining
+        words = value.split()
+        result = " ".join(words[:remaining])
+        remaining = max(0, remaining - len(words))
+        return result
+
+    title = take(summary.title)
+    tldr = take(summary.tldr)
+    bullets_list: list[str] = []
+    for bullet in summary.bullets:
+        if len(bullet.split()) > remaining:
+            break
+        bullets_list.append(take(bullet))
+    bullets = tuple(bullets_list)
+    raw = json.dumps({"title": title, "tldr": tldr, "bullets": bullets}, ensure_ascii=False)
+    return Summary(title, tldr, bullets, raw)

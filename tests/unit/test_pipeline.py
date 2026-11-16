@@ -222,6 +222,26 @@ async def test_translation_of_full_text(tmp_path: Path, article_html: str) -> No
     assert result.translated_text == TRANSLATED_TEXT
 
 
+async def test_progress_reports_summary_and_translation_chunks(
+    tmp_path: Path, article_html: str
+) -> None:
+    pipeline, _, _ = make_pipeline(tmp_path, article_html)
+    events: list[tuple[str, int, int]] = []
+
+    await pipeline.summarize(
+        SummarizeRequest(
+            url="https://example.com/article",
+            target_language="ru",
+            progress=lambda *event: events.append(event),
+        )
+    )
+
+    assert events[0] == ("fetch", 0, 0)
+    assert ("summarize", 1, 1) in events
+    assert ("translate", 1, 1) in events
+    assert events[-1] == ("translate", 1, 1)
+
+
 async def test_long_article_uses_map_reduce(tmp_path: Path) -> None:
     paragraphs = "".join(
         f"<p>Sentence {i} explains how retrieval systems rank documents by relevance.</p>"
