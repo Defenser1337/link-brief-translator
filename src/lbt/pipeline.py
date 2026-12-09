@@ -26,7 +26,7 @@ logger = get_logger(__name__)
 
 #: Bump when prompts, output parsing, extraction or cleaning change, so old
 #: summaries and articles are not reused.
-_CACHE_VERSION = "2"
+_CACHE_VERSION = "3"
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,9 +1,12 @@
-"""Summary output parsing (JSON first, plain-text fallback)."""
+"""Summary output parsing (JSON first, plain-text fallback for non-JSON)."""
 
 from __future__ import annotations
 
 import json
 
+import pytest
+
+from lbt.errors import LLMError
 from lbt.llm.output import parse_summary
 
 
@@ -55,16 +58,33 @@ def test_falls_back_to_plain_text() -> None:
     assert summary.bullets == ("fact one", "fact two")
 
 
-def test_falls_back_when_json_is_invalid() -> None:
-    summary = parse_summary('{"title": broken')
-    assert summary.title == '{"title": broken'
-    assert summary.tldr == '{"title": broken'
+def test_rejects_unclosed_json() -> None:
+    text = '{\n  "title": "Broken",\n  "tldr": "The model stopped early"'
+    with pytest.raises(LLMError, match="malformed JSON"):
+        parse_summary(text)
 
 
-def test_falls_back_when_json_has_no_known_keys() -> None:
-    summary = parse_summary('{"foo": "bar"}')
-    assert summary.raw == '{"foo": "bar"}'
-    assert summary.title == '{"foo": "bar"}'
+def test_rejects_unclosed_fenced_json() -> None:
+    text = '```json\n{"title": "Broken", "tldr": "Cut off"'
+    with pytest.raises(LLMError, match="malformed JSON"):
+        parse_summary(text)
+
+
+def test_rejects_malformed_json_after_prose() -> None:
+    text = 'Here is the summary:\n{"title": "Broken", "tldr": "Cut off"'
+    with pytest.raises(LLMError, match="malformed JSON"):
+        parse_summary(text)
+
+
+def test_rejects_json_without_known_keys() -> None:
+    with pytest.raises(LLMError, match="without a usable"):
+        parse_summary('{"foo": "bar"}')
+
+
+def test_plain_text_with_braces_still_falls_back() -> None:
+    summary = parse_summary("Title\nA summary with a {placeholder} in it.")
+    assert summary.title == "Title"
+    assert summary.tldr == "A summary with a {placeholder} in it."
 
 
 def test_as_text_and_to_dict() -> None:

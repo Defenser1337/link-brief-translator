@@ -118,9 +118,10 @@ Longer version, including ADRs, cache keys and the error→HTTP mapping:
 | `auto` | Picks `single-shot` for small documents, `map-reduce` otherwise. | Default. |
 
 The final answer is requested as a small JSON object (`title`, `tldr`, `bullets`) and parsed
-leniently — fenced or malformed JSON falls back to plain text, so a formatting slip never fails
-the request. Translation reuses the same endpoint and translates the summary as one document;
-it never re-summarizes.
+leniently for fences and common key aliases. Plain-text answers still fall back gracefully, but
+JSON-looking output that is malformed or lacks summary fields is rejected as an `LLMError`, so a
+broken model answer is never shown as the article title or summary. Translation reuses the same
+endpoint and translates the summary as one document; it never re-summarizes.
 
 ### Caching
 
@@ -274,7 +275,7 @@ src/lbt/
 ├── llm/
 │   ├── client.py    # OpenAI-compatible wrapper: retries, semaphore, usage
 │   ├── prompts.py   # summarization / reduce / refine / translation prompts
-│   └── output.py    # forgiving JSON summary parser
+│   └── output.py    # JSON summary parser with plain-text fallback
 ├── strategies/      # single-shot, map-reduce, refine + factory/auto selection
 ├── api/             # FastAPI app, routes, pydantic schemas
 ├── cli.py           # typer CLI: summarize / article / translate / cache / serve

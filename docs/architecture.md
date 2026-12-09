@@ -58,7 +58,7 @@ can be reused across URLs.
 | `fetch/` | robots.txt parsing/caching, async HTTP fetcher, readability extraction, optional Playwright fallback, thin-page detection. |
 | `clean/` | Deterministic regex pipeline with statistics. |
 | `chunk/` | Sentence-aware chunking with an estimated token budget and overlap. |
-| `llm/` | OpenAI-compatible client (retries, semaphore, usage), prompts, lenient summary parser. |
+| `llm/` | OpenAI-compatible client (retries, semaphore, usage), prompts, summary parser with plain-text fallback. |
 | `strategies/` | `single-shot`, `map-reduce`, `refine`, factory and `auto` selection. |
 | `translate.py` | Translation of free text, whole documents and structured summaries. |
 | `cache.py` | Async SQLite key/value store with TTLs and stats. |
@@ -106,11 +106,12 @@ the ≤24 GB budget.
 failures (timeouts, connection errors, 429, 5xx) with exponential backoff, and records token
 usage. Any OpenAI-compatible server works: Ollama, llama.cpp, vLLM, OpenRouter, Groq.
 
-### ADR-7: Lenient JSON parsing
+### ADR-7: Lenient JSON parsing, strict malformed-JSON handling
 Final summaries are requested as `{"title", "tldr", "bullets"}`, but small local models
 sometimes wrap JSON in fences, rename keys or ignore the format. `parse_summary` strips fences,
-searches for the outermost JSON object, accepts common key aliases and falls back to plain text
-rather than failing the request.
+searches for the outermost JSON object and accepts common key aliases. Non-JSON answers still get
+a plain-text fallback, but JSON-looking output that is malformed or has no summary fields raises
+`LLMError`; raw JSON must never leak into the user-visible title or summary.
 
 ## Error handling
 
@@ -122,7 +123,7 @@ rather than failing the request.
 | `StrategyError` | 422 | Input unfit for the requested strategy (e.g. too long for `single-shot`). |
 | `ValueError` | 400 | Unknown strategy / invalid option combination. |
 | `FetchError` | 502 | Network failure, bad status, binary or oversized body. |
-| `LLMError` | 503 | Model endpoint failed or returned empty output. |
+| `LLMError` | 503 | Model endpoint failed or returned empty/malformed output. |
 
 Each response carries `X-Request-ID`, which is also bound into every log event for the request.
 
